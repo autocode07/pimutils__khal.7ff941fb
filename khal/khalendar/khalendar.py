@@ -236,10 +236,8 @@ class CalendarCollection(object):
         return self._cover_event(self._backend.get(href, calendar=calendar))
 
     def change_collection(self, event, new_collection):
-        href, etag, calendar = event.href, event.etag, event.calendar
-        event.etag = None
-        self.new(event, new_collection)
-        self.delete(href, etag, calendar=calendar)
+        """TODO: Implement this function"""
+        pass
 
     def new_event(self, ical, collection):
         """creates and returns (but does not insert) new event from ical
