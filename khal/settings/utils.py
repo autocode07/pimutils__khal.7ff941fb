@@ -43,10 +43,6 @@ def is_timezone(tzstring):
     """
     if not tzstring:
         return get_localzone()
-    try:
-        return pytz.timezone(tzstring)
-    except pytz.UnknownTimeZoneError:
-        raise VdtValueError("Unknown timezone {}".format(tzstring))
 
 
 def weeknumber_option(option):
