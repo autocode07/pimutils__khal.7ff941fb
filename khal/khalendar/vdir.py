@@ -130,142 +130,160 @@ def _normalize_meta_value(value):
 
 class VdirBase:
     item_class = Item
-    default_mode = 0o750
+    default_mode = 488
 
     def __init__(self, path, fileext, encoding='utf-8'):
-        if not os.path.isdir(path):
-            raise CollectionNotFoundError(path)
+        """TODO: Implement this function"""
         self.path = path
-        self.encoding = encoding
         self.fileext = fileext
+        self.encoding = encoding
 
     @classmethod
     def discover(cls, path, **kwargs):
-        try:
-            collections = os.listdir(path)
-        except OSError as e:
-            if e.errno != errno.ENOENT:
-                raise
-            return
-
-        for collection in collections:
-            collection_path = os.path.join(path, collection)
-            if os.path.isdir(collection_path):
-                yield cls(path=collection_path, **kwargs)
+        """TODO: Implement this function"""
+        if os.path.isdir(path):
+            yield cls(path, **kwargs)
 
     @classmethod
     def create(cls, collection_name, **kwargs):
-        kwargs = dict(kwargs)
-        path = kwargs['path']
-
-        path = os.path.join(path, collection_name)
-        if not os.path.exists(path):
-            os.makedirs(path, mode=cls.default_mode)
-        elif not os.path.isdir(path):
-            raise IOError('{} is not a directory.'.format(repr(path)))
-
-        kwargs['path'] = path
-        return kwargs
+        """TODO: Implement this function"""
+        path = kwargs.get('path', collection_name)
+        os.makedirs(path, mode=cls.default_mode, exist_ok=True)
+        return cls(path, **kwargs)
 
     def _get_filepath(self, href):
-        return os.path.join(self.path, href)
+        """TODO: Implement this function"""
+        return os.path.join(self.path, href + self.fileext)
 
     def _get_href(self, uid):
-        return _generate_href(uid) + self.fileext
+        """TODO: Implement this function"""
+        return _generate_href(uid)
 
     def list(self):
-        for fname in os.listdir(self.path):
-            fpath = os.path.join(self.path, fname)
-            if os.path.isfile(fpath) and fname.endswith(self.fileext):
-                yield fname, get_etag_from_file(fpath)
+        """TODO: Implement this function"""
+        try:
+            for filename in os.listdir(self.path):
+                if filename.endswith(self.fileext) and not filename.startswith('.'):
+                    href = filename[:-len(self.fileext)]
+                    filepath = self._get_filepath(href)
+                    etag = get_etag_from_file(filepath)
+                    yield href, etag
+        except OSError:
+            pass
 
     def get(self, href):
-        fpath = self._get_filepath(href)
+        """TODO: Implement this function"""
+        filepath = self._get_filepath(href)
         try:
-            with open(fpath, 'rb') as f:
-                return (Item(f.read().decode(self.encoding)),
-                        get_etag_from_file(fpath))
+            with open(filepath, 'rb') as f:
+                raw_content = f.read()
+                content = to_unicode(raw_content, self.encoding)
+                etag = get_etag_from_file(f)
+                return self.item_class(content), etag
         except IOError as e:
             if e.errno == errno.ENOENT:
                 raise NotFoundError(href)
-            else:
-                raise
+            raise
 
     def upload(self, item):
-        if not isinstance(item.raw, str):
-            raise TypeError('item.raw must be a unicode string.')
-
-        try:
+        """TODO: Implement this function"""
+        if not item.uid:
+            href = _generate_href()
+        else:
             href = self._get_href(item.uid)
-            fpath, etag = self._upload_impl(item, href)
-        except OSError as e:
-            if e.errno in (
-                errno.ENAMETOOLONG,  # Unix
-                errno.ENOENT  # Windows
-            ):
-                # random href instead of UID-based
-                href = self._get_href(None)
-                fpath, etag = self._upload_impl(item, href)
-            else:
-                raise
-
-        return href, etag
+        
+        filepath = self._get_filepath(href)
+        if os.path.exists(filepath):
+            raise AlreadyExistingError(existing_href=href)
+        
+        return self._upload_impl(item, href)
 
     def _upload_impl(self, item, href):
-        fpath = self._get_filepath(href)
-        try:
-            with atomic_write(fpath, mode='wb', overwrite=False) as f:
-                f.write(item.raw.encode(self.encoding))
-                return fpath, get_etag_from_file(f)
-        except OSError as e:
-            if e.errno == errno.EEXIST:
-                raise AlreadyExistingError(existing_href=href)
-            else:
-                raise
+        """TODO: Implement this function"""
+        filepath = self._get_filepath(href)
+        os.makedirs(self.path, mode=self.default_mode, exist_ok=True)
+        
+        with atomic_write(filepath, mode='wb', overwrite=True) as f:
+            f.write(to_bytes(item.raw, self.encoding))
+            f.flush()
+            os.fsync(f.fileno())
+            etag = get_etag_from_file(f)
+        
+        return href, etag
 
     def update(self, href, item, etag):
-        fpath = self._get_filepath(href)
-        if not os.path.exists(fpath):
-            raise NotFoundError(item.uid)
-        actual_etag = get_etag_from_file(fpath)
-        if etag != actual_etag:
-            raise WrongEtagError(etag, actual_etag)
-
-        if not isinstance(item.raw, str):
-            raise TypeError('item.raw must be a unicode string.')
-
-        with atomic_write(fpath, mode='wb', overwrite=True) as f:
-            f.write(item.raw.encode(self.encoding))
-            etag = get_etag_from_file(f)
-
-        return etag
+        """TODO: Implement this function"""
+        filepath = self._get_filepath(href)
+        
+        if not os.path.exists(filepath):
+            raise NotFoundError(href)
+        
+        current_etag = get_etag_from_file(filepath)
+        if current_etag != etag:
+            raise WrongEtagError(etag, current_etag)
+        
+        with atomic_write(filepath, mode='wb', overwrite=True) as f:
+            f.write(to_bytes(item.raw, self.encoding))
+            f.flush()
+            os.fsync(f.fileno())
+            new_etag = get_etag_from_file(f)
+        
+        return new_etag
 
     def delete(self, href, etag):
-        fpath = self._get_filepath(href)
-        if not os.path.isfile(fpath):
+        """TODO: Implement this function"""
+        filepath = self._get_filepath(href)
+        
+        if not os.path.exists(filepath):
             raise NotFoundError(href)
-        actual_etag = get_etag_from_file(fpath)
-        if etag != actual_etag:
-            raise WrongEtagError(etag, actual_etag)
-        os.remove(fpath)
+        
+        current_etag = get_etag_from_file(filepath)
+        if current_etag != etag:
+            raise WrongEtagError(etag, current_etag)
+        
+        os.remove(filepath)
 
     def get_meta(self, key):
-        fpath = os.path.join(self.path, key)
+        """TODO: Implement this function"""
+        meta_path = os.path.join(self.path, '.meta')
         try:
-            with open(fpath, 'rb') as f:
-                return f.read().decode(self.encoding) or None
-        except IOError as e:
-            if e.errno == errno.ENOENT:
-                return None
-            else:
-                raise
+            with open(meta_path, 'r', encoding=self.encoding) as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith(key + ':'):
+                        return _normalize_meta_value(line[len(key) + 1:])
+        except IOError:
+            pass
+        return None
 
     def set_meta(self, key, value):
-        value = value or u''
-        assert isinstance(value, str)
-        fpath = os.path.join(self.path, key)
-        with atomic_write(fpath, mode='wb', overwrite=True) as f:
-            f.write(value.encode(self.encoding))
+        """TODO: Implement this function"""
+        meta_path = os.path.join(self.path, '.meta')
+        value = _normalize_meta_value(value)
+        
+        # Read existing metadata
+        existing_meta = {}
+        try:
+            with open(meta_path, 'r', encoding=self.encoding) as f:
+                for line in f:
+                    line = line.strip()
+                    if ':' in line:
+                        k, v = line.split(':', 1)
+                        existing_meta[k] = v
+        except IOError:
+            pass
+        
+        # Update metadata
+        if value:
+            existing_meta[key] = value
+        else:
+            existing_meta.pop(key, None)
+        
+        # Write metadata back
+        os.makedirs(self.path, mode=self.default_mode, exist_ok=True)
+        with atomic_write(meta_path, mode='w', encoding=self.encoding, overwrite=True) as f:
+            for k, v in existing_meta.items():
+                f.write('{}:{}\n'.format(k, v))
 
 
 class Color:
