@@ -118,14 +118,17 @@ def test_default_calendar(config):
 
 
 def get_color_from_vdir(path):
+    """TODO: Implement this function"""
     try:
-        color = Vdir(path, '.ics').get_meta('color')
-    except CollectionNotFoundError:
-        color = None
-    if color is None or color is '':
-        logger.debug('Found no or empty file `color` in {}'.format(path))
-        color = None
-    return color
+        vdir = Vdir(path, '.ics')
+        color = vdir.get_meta('color')
+        if color is not None and color != '':
+            return color
+    except (CollectionNotFoundError, OSError):
+        pass
+    
+    # Return a default color if no color metadata found
+    return ''
 
 
 def get_unique_name(path, names):
